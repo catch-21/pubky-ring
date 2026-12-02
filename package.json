@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@adrianso/react-native-device-brightness": "^1.2.7",
+    "@noble/hashes": "^1.8.0",
     "@dr.pogodin/react-native-fs": "^2.37.0",
     "@react-native-clipboard/clipboard": "^1.16.3",
     "@react-native-community/blur": "^4.4.1",
@@ -52,7 +53,7 @@
     "react-native-linear-gradient": "^2.8.3",
     "react-native-localize": "^3.7.0",
     "react-native-mmkv": "4.3.2",
-    "react-native-nitro-modules": "0.37.1",
+    "react-native-nitro-modules": "0.37.2",
     "react-native-permissions": "^5.5.1",
     "react-native-qrcode-svg": "^6.3.21",
     "react-native-reanimated": "4.7.1",

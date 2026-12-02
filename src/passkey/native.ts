@@ -1,0 +1,169 @@
+import { NativeModules, Platform } from 'react-native';
+import {
+	ANDROID_PASSKEY_PROVIDER_MIN_API,
+	IOS_PASSKEY_PRF_MIN_VERSION,
+	IOS_PASSKEY_PROVIDER_MIN_VERSION,
+} from './config';
+
+export interface PasskeyProviderStatus {
+	/** The OS can load Ring as a passkey provider. */
+	supported: boolean;
+	/** Whether the user has turned Ring on as a passkey provider. Null when the OS cannot say. */
+	enabled: boolean | null;
+	/** iOS only: whether the OS passes PRF inputs to providers (needed for the mailbox route). */
+	prfSupported: boolean;
+}
+
+interface PubkyPasskeyNativeModule {
+	writeSnapshot: (json: string) => Promise<boolean>;
+	getProviderStatus: () => Promise<PasskeyProviderStatus>;
+	openProviderSettings: () => Promise<boolean>;
+	completeRequest: (requestId: string, pubky: string, userVerified: boolean) => Promise<boolean>;
+	cancelRequest: (requestId: string, message: string, refused: boolean) => Promise<boolean>;
+	sealRefusalReport?: (
+		epkBase64Url: string,
+		nonceBase64Url: string,
+		rpId: string,
+		reason: string,
+	) => Promise<string | null>;
+	pruneIdentity?: (pubky: string) => Promise<boolean>;
+	clearPasskeyState?: () => Promise<boolean>;
+}
+
+const getNativeModule = (): PubkyPasskeyNativeModule | undefined =>
+	NativeModules.PubkyPasskey as PubkyPasskeyNativeModule | undefined;
+
+const osMajorVersion = (): number => {
+	const version = Platform.Version;
+	return typeof version === 'number' ? version : parseInt(String(version), 10) || 0;
+};
+
+/** Only the passkey feature is gated; the rest of Ring keeps its own deployment targets (decision 1). */
+export const isPasskeyProviderPlatformSupported = (): boolean => {
+	if (!getNativeModule()) return false;
+	if (Platform.OS === 'ios') return osMajorVersion() >= IOS_PASSKEY_PROVIDER_MIN_VERSION;
+	if (Platform.OS === 'android') return osMajorVersion() >= ANDROID_PASSKEY_PROVIDER_MIN_API;
+	return false;
+};
+
+export const isPasskeyPrfPlatformSupported = (): boolean =>
+	Platform.OS === 'ios' ? osMajorVersion() >= IOS_PASSKEY_PRF_MIN_VERSION : isPasskeyProviderPlatformSupported();
+
+export const writePasskeySnapshot = async (json: string): Promise<boolean> => {
+	const nativeModule = getNativeModule();
+	if (!nativeModule || !isPasskeyProviderPlatformSupported()) return false;
+	try {
+		return await nativeModule.writeSnapshot(json);
+	} catch (e) {
+		console.warn('Failed to write passkey snapshot', e);
+		return false;
+	}
+};
+
+export const getPasskeyProviderStatus = async (): Promise<PasskeyProviderStatus> => {
+	const nativeModule = getNativeModule();
+	if (!nativeModule || !isPasskeyProviderPlatformSupported()) {
+		return { supported: false, enabled: null, prfSupported: false };
+	}
+	try {
+		return await nativeModule.getProviderStatus();
+	} catch {
+		return { supported: false, enabled: null, prfSupported: false };
+	}
+};
+
+export const openPasskeyProviderSettings = async (): Promise<boolean> => {
+	const nativeModule = getNativeModule();
+	if (!nativeModule) return false;
+	try {
+		return await nativeModule.openProviderSettings();
+	} catch {
+		return false;
+	}
+};
+
+export const completePasskeyRequest = async ({
+	requestId,
+	pubky,
+	userVerified,
+}: {
+	requestId: string;
+	pubky: string;
+	userVerified: boolean;
+}): Promise<boolean> => {
+	const nativeModule = getNativeModule();
+	return nativeModule ? nativeModule.completeRequest(requestId, pubky, userVerified) : false;
+};
+
+/** A refusal ends the request as a failure (NotReadableError in Chrome), otherwise as a cancellation (NotAllowedError). */
+export const cancelPasskeyRequest = async (
+	requestId: string,
+	message: string,
+	{ refused = false }: { refused?: boolean } = {},
+): Promise<boolean> => {
+	const nativeModule = getNativeModule();
+	if (!nativeModule) return false;
+	try {
+		return await nativeModule.cancelRequest(requestId, message, refused);
+	} catch {
+		return false;
+	}
+};
+
+/**
+ * Seals an encrypted v2 refusal report natively using platform RFC 9180 HPKE
+ * (Android Conscrypt / iOS CryptoKit).
+ * Returns raw sealed bytes (`0x02 || enc || ct || tag`), or null on failure (fail closed).
+ */
+export const sealPasskeyReport = async ({
+	epk,
+	nonce,
+	rpId,
+	reason,
+}: {
+	epk: string;
+	nonce: string;
+	rpId: string;
+	reason: string;
+}): Promise<Uint8Array | null> => {
+	const nativeModule = getNativeModule();
+	if (!nativeModule?.sealRefusalReport || !isPasskeyProviderPlatformSupported()) return null;
+	try {
+		const base64 = await nativeModule.sealRefusalReport(epk, nonce, rpId, reason);
+		if (typeof base64 !== 'string' || base64.length === 0) return null;
+		const { Buffer } = require('buffer');
+		const bytes = new Uint8Array(Buffer.from(base64, 'base64'));
+		return bytes.length > 0 ? bytes : null;
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * Prunes per-identity native passkey state (iOS `registeredRpIds`, snapshot entry, and
+ * `ASCredentialIdentityStore`; Android request-code mapping and snapshot entry) when a
+ * pubky is deleted or removed.
+ */
+export const prunePasskeyIdentity = async (pubky: string): Promise<boolean> => {
+	const nativeModule = getNativeModule();
+	if (!nativeModule?.pruneIdentity) return false;
+	try {
+		return await nativeModule.pruneIdentity(pubky);
+	} catch {
+		return false;
+	}
+};
+
+/**
+ * Clears all per-identity native passkey state on wipe while leaving the replay-protection
+ * nonce cache intact.
+ */
+export const clearPasskeyState = async (): Promise<boolean> => {
+	const nativeModule = getNativeModule();
+	if (!nativeModule?.clearPasskeyState) return false;
+	try {
+		return await nativeModule.clearPasskeyState();
+	} catch {
+		return false;
+	}
+};

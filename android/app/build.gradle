@@ -105,8 +105,8 @@ android {
         applicationId "to.pubky.ring"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 29
-        versionName "2.0"
+        versionCode 32
+        versionName "2.1"
 
         // splits.abi above only picks which ABIs are compiled from source and which
         // per-ABI APKs are emitted; the universal APK packages every ABI still in the
@@ -165,6 +165,7 @@ tasks.configureEach { task ->
 
 dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.credentials:credentials:1.5.0")
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 
